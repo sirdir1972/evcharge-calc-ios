@@ -7,8 +7,8 @@ struct ContentView: View {
     @State private var showingSettings = false
     @StateObject private var goEChargerAPI = GoEChargerAPI()
     @State private var isPushingLimit = false
-    @State private var pushResult: String? = nil
-    @State private var pushResultIsSuccess = false
+    @State private var chargerLimit: GoEChargerResult<Double>?
+    @State private var pushResult: GoEChargerLimitUpdate?
     
     // Validation states
     @State private var currentSOCError: String? = nil
@@ -22,6 +22,29 @@ struct ContentView: View {
         settingsManager.targetSOC - settingsManager.currentSOC
     }
     
+    private var chargerAddress: String? {
+        let address = settingsManager.goEChargerIpAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        return settingsManager.goEChargerEnabled && !address.isEmpty ? address : nil
+    }
+
+    private var requestedLimitWh: Int? {
+        let wattHours = (ceil(requiredEnergy * 10) * 100).rounded()
+        guard let value = Int(exactly: wattHours), value > 0 else { return nil }
+        return value
+    }
+
+    private var chargerStatusText: String {
+        if isPushingLimit { return settingsManager.tr("goe_limit_verifying") }
+        guard let chargerLimit else { return settingsManager.tr("goe_limit_loading") }
+        guard chargerLimit.success else { return settingsManager.tr("goe_limit_unavailable") }
+        guard let wattHours = chargerLimit.data else { return settingsManager.tr("goe_limit_disabled") }
+        return String(
+            format: settingsManager.tr("goe_limit_actual"),
+            locale: Locale.current,
+            wattHours / 1000
+        )
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -49,6 +72,7 @@ struct ContentView: View {
                                     .background(Color(.secondarySystemBackground))
                                     .clipShape(Circle())
                             }
+                            .disabled(isPushingLimit)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
@@ -226,48 +250,51 @@ struct ContentView: View {
                                     .cornerRadius(8)
                             }
                             
-                            // go-eCharger Integration inside Hero Card
-                            if settingsManager.goEChargerEnabled {
+                            if let address = chargerAddress {
                                 Divider()
                                     .padding(.vertical, 2)
-                                
-                                HStack {
-                                    Text(String(format: settingsManager.tr("energy_limit_format"), requiredEnergy))
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    Text(String(format: settingsManager.tr("energy_limit_wh_format"), Int((requiredEnergy * 1000).rounded())))
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                
-                                Button(action: {
-                                    pushLimitToCharger()
-                                }) {
+                                Text(chargerStatusText)
+                                    .font(.subheadline)
+
+                                if let wattHours = requestedLimitWh {
                                     HStack {
-                                        if isPushingLimit {
-                                            ProgressView()
-                                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                                .scaleEffect(0.8)
-                                            Text(settingsManager.tr("btn_pushing"))
-                                                .fontWeight(.semibold)
-                                        } else {
-                                            Image(systemName: "paperplane.fill")
-                                            Text(settingsManager.tr("btn_set_energy_limit"))
-                                                .fontWeight(.semibold)
-                                        }
+                                        Text(String(format: settingsManager.tr("energy_limit_format"), Double(wattHours) / 1000))
+                                            .font(.subheadline.weight(.medium))
+                                        Spacer()
+                                        Text(String(format: settingsManager.tr("energy_limit_wh_format"), wattHours))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
                                     }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(Color.blue)
-                                    .foregroundColor(.white)
-                                    .cornerRadius(10)
+
+                                    Button {
+                                        pushLimitToCharger(address: address, wattHours: wattHours)
+                                    } label: {
+                                        HStack {
+                                            if isPushingLimit {
+                                                ProgressView()
+                                                    .tint(.white)
+                                                Text(settingsManager.tr("btn_pushing"))
+                                            } else {
+                                                Image(systemName: "paperplane.fill")
+                                                Text(settingsManager.tr("btn_set_energy_limit"))
+                                            }
+                                        }
+                                        .fontWeight(.semibold)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 12)
+                                        .background(Color.blue)
+                                        .foregroundColor(.white)
+                                        .cornerRadius(10)
+                                    }
+                                    .disabled(isPushingLimit || chargerLimit == nil)
                                 }
-                                .disabled(isPushingLimit || requiredEnergy <= 0)
-                                
+
                                 if let result = pushResult {
-                                    Text(result)
+                                    let key = result.confirmed ? "goe_limit_success" : "goe_limit_unconfirmed"
+                                    let message = settingsManager.tr(key)
+                                    Text(result.error.map { "\(message) (\($0))" } ?? message)
                                         .font(.caption)
-                                        .foregroundColor(pushResultIsSuccess ? .green : .red)
+                                        .foregroundColor(result.confirmed ? .green : .red)
                                         .frame(maxWidth: .infinity, alignment: .center)
                                 }
                             }
@@ -287,6 +314,16 @@ struct ContentView: View {
             .sheet(isPresented: $showingSettings) {
                 SettingsView(settingsManager: settingsManager)
             }
+            .task(id: showingSettings ? nil : chargerAddress) {
+                guard !showingSettings else { return }
+                chargerLimit = nil
+                pushResult = nil
+                guard let address = chargerAddress else { return }
+                let limit = await goEChargerAPI.readEnergyLimit(ipAddress: address)
+                if !Task.isCancelled, chargerAddress == address, !isPushingLimit {
+                    chargerLimit = limit
+                }
+            }
             .onAppear {
                 currentSOCText = String(format: "%.0f", settingsManager.currentSOC)
                 targetSOCText = String(format: "%.0f", settingsManager.targetSOC)
@@ -301,27 +338,21 @@ struct ContentView: View {
         targetSOCError = nil
     }
     
-    private func pushLimitToCharger() {
-        guard !settingsManager.goEChargerIpAddress.isEmpty else {
-            pushResult = "✗ " + settingsManager.tr("error_required")
-            pushResultIsSuccess = false
-            return
-        }
-        
+    private func pushLimitToCharger(address: String, wattHours: Int) {
+        guard !isPushingLimit else { return }
         isPushingLimit = true
         pushResult = nil
-        
-        let energyWh = requiredEnergy * 1000.0
+
         Task {
-            let result = await goEChargerAPI.setEnergyLimit(ipAddress: settingsManager.goEChargerIpAddress, energyWh: energyWh)
-            await MainActor.run {
-                isPushingLimit = false
-                pushResultIsSuccess = result.success
-                if result.success {
-                    pushResult = settingsManager.tr("goe_limit_success")
-                } else {
-                    pushResult = "✗ " + (result.error ?? settingsManager.tr("failed"))
+            defer { isPushingLimit = false }
+            do {
+                let result = try await goEChargerAPI.setEnergyLimit(ipAddress: address, energyWh: wattHours)
+                if chargerAddress == address {
+                    chargerLimit = result.readback
+                    pushResult = result
                 }
+            } catch {
+                // Cancellation stops any remaining attempts.
             }
         }
     }

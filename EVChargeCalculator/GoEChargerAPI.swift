@@ -1,4 +1,6 @@
 import Foundation
+import Combine
+import CoreFoundation
 
 struct GoEChargerStatus {
     let carState: Int?
@@ -10,6 +12,12 @@ struct GoEChargerStatus {
 struct GoEChargerResult<T> {
     let success: Bool
     let data: T?
+    let error: String?
+}
+
+struct GoEChargerLimitUpdate {
+    let confirmed: Bool
+    let readback: GoEChargerResult<Double>
     let error: String?
 }
 
@@ -177,72 +185,69 @@ class GoEChargerAPI: ObservableObject {
         }
     }
     
-    func setEnergyLimit(ipAddress: String, energyWh: Double) async -> GoEChargerResult<String> {
-        guard !ipAddress.isEmpty else {
-            return GoEChargerResult(success: false, data: nil, error: "IP address is empty")
+    func readEnergyLimit(ipAddress: String) async -> GoEChargerResult<Double> {
+        let response = await requestLimit(ipAddress: ipAddress, endpoint: "status?filter=dwo")
+        guard let json = response.data else {
+            return GoEChargerResult(success: false, data: nil, error: response.error)
         }
-        
-        let energyWhInt = Int(energyWh)
-        guard let url = URL(string: "http://\(ipAddress)/api/set?dwo=\(energyWhInt)") else {
+        let value = json["dwo"]
+        if value is NSNull {
+            return GoEChargerResult(success: true, data: nil, error: nil)
+        }
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite, number.doubleValue >= 0 else {
+            return GoEChargerResult(success: false, data: nil, error: "Invalid or missing dwo in charger status")
+        }
+        return GoEChargerResult(success: true, data: number.doubleValue, error: nil)
+    }
+
+    func setEnergyLimit(ipAddress: String, energyWh: Int) async throws -> GoEChargerLimitUpdate {
+        var update = try await writeAndReadLimit(ipAddress: ipAddress, energyWh: energyWh)
+        for _ in 0..<2 {
+            if update.confirmed { break }
+            try await Task.sleep(for: .milliseconds(500))
+            update = try await writeAndReadLimit(ipAddress: ipAddress, energyWh: energyWh)
+        }
+        return update
+    }
+
+    private func writeAndReadLimit(ipAddress: String, energyWh: Int) async throws -> GoEChargerLimitUpdate {
+        try Task.checkCancellation()
+        let write = await requestLimit(ipAddress: ipAddress, endpoint: "set?dwo=\(energyWh)")
+        try Task.checkCancellation()
+        // The charger may have applied the value even if its reply was lost.
+        let readback = await readEnergyLimit(ipAddress: ipAddress)
+        try Task.checkCancellation()
+        if readback.success && readback.data == Double(energyWh) {
+            return GoEChargerLimitUpdate(confirmed: true, readback: readback, error: nil)
+        }
+        let error = write.error ?? (write.data?["dwo"] as? String) ?? readback.error
+        return GoEChargerLimitUpdate(confirmed: false, readback: readback, error: error)
+    }
+
+    private func requestLimit(ipAddress: String, endpoint: String) async -> GoEChargerResult<[String: Any]> {
+        guard let url = URL(string: "http://\(ipAddress)/api/\(endpoint)") else {
             return GoEChargerResult(success: false, data: nil, error: "Invalid IP address format")
         }
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = timeoutInterval
-        
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeoutInterval)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            
-            guard let httpResponse = response as? HTTPURLResponse else {
+            guard let response = response as? HTTPURLResponse else {
                 return GoEChargerResult(success: false, data: nil, error: "Invalid response")
             }
-            
-            guard httpResponse.statusCode == 200 else {
-                return GoEChargerResult(success: false, data: nil, error: "HTTP error: \(httpResponse.statusCode)")
+            guard response.statusCode == 200 else {
+                return GoEChargerResult(success: false, data: nil, error: "HTTP \(response.statusCode)")
             }
-            
-            // Parse JSON response
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    // Check if the setting was successful - go-eCharger may return "true" or "1" for success
-                    let energyResult = json["dwo"]
-                    
-                    var isSuccess = false
-                    
-                    // Check for string "true"
-                    if let stringResult = energyResult as? String {
-                        isSuccess = stringResult == "true"
-                    }
-                    // Check for number 1 (success) or the actual energy value
-                    else if let numberResult = energyResult as? NSNumber {
-                        // Consider it success if we get 1 (true) or if the value matches our set value (within tolerance)
-                        let numValue = numberResult.doubleValue
-                        isSuccess = (numValue == 1.0) || (abs(numValue - energyWh) < 100) // 100 Wh tolerance
-                    }
-                    
-                    if isSuccess {
-                        return GoEChargerResult(success: true, data: "Energy limit set to \(energyWhInt) Wh", error: nil)
-                    } else {
-                        return GoEChargerResult(success: false, data: nil, error: "Failed to set energy limit: \(energyResult ?? "unknown")")
-                    }
-                } else {
-                    return GoEChargerResult(success: false, data: nil, error: "Invalid JSON response")
-                }
-            } catch {
-                return GoEChargerResult(success: false, data: nil, error: "JSON parsing error: \(error.localizedDescription)")
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return GoEChargerResult(success: false, data: nil, error: "Invalid JSON response")
             }
+            return GoEChargerResult(success: true, data: json, error: nil)
         } catch {
-            if (error as NSError).code == NSURLErrorTimedOut {
-                return GoEChargerResult(success: false, data: nil, error: "Connection timeout")
-            } else if (error as NSError).code == NSURLErrorCannotConnectToHost {
-                return GoEChargerResult(success: false, data: nil, error: "Connection refused")
-            } else {
-                return GoEChargerResult(success: false, data: nil, error: "Network error: \(error.localizedDescription)")
-            }
+            return GoEChargerResult(success: false, data: nil, error: error.localizedDescription)
         }
     }
-    
+
     func getCarStateDescription(carState: Int?) -> String {
         switch carState {
         case 0: return "Unknown/Error"
