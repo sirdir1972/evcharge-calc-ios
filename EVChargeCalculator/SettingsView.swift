@@ -14,9 +14,7 @@ struct SettingsView: View {
                         HStack {
                             Text(settingsManager.tr("battery_capacity"))
                             Spacer()
-                            TextField("", value: $settingsManager.batteryCapacity, format: .number.precision(.fractionLength(1)))
-                                .textFieldStyle(.roundedBorder)
-                                .keyboardType(.decimalPad)
+                            DecimalField(value: $settingsManager.batteryCapacity, locale: settingsManager.locale)
                                 .frame(width: 80)
                                 .multilineTextAlignment(.trailing)
                                 .font(.body.weight(.medium))
@@ -32,9 +30,7 @@ struct SettingsView: View {
                         HStack {
                             Text(settingsManager.tr("state_of_health"))
                             Spacer()
-                            TextField("", value: $settingsManager.stateOfHealth, format: .number.precision(.fractionLength(1)))
-                                .textFieldStyle(.roundedBorder)
-                                .keyboardType(.decimalPad)
+                            DecimalField(value: $settingsManager.stateOfHealth, locale: settingsManager.locale)
                                 .frame(width: 80)
                                 .multilineTextAlignment(.trailing)
                                 .font(.body.weight(.medium))
@@ -50,9 +46,7 @@ struct SettingsView: View {
                         HStack {
                             Text(settingsManager.tr("charge_losses"))
                             Spacer()
-                            TextField("", value: $settingsManager.chargeLosses, format: .number.precision(.fractionLength(1)))
-                                .textFieldStyle(.roundedBorder)
-                                .keyboardType(.decimalPad)
+                            DecimalField(value: $settingsManager.chargeLosses, locale: settingsManager.locale)
                                 .frame(width: 80)
                                 .multilineTextAlignment(.trailing)
                                 .font(.body.weight(.medium))
@@ -69,14 +63,14 @@ struct SettingsView: View {
                     HStack {
                         Text(settingsManager.tr("effective_capacity"))
                         Spacer()
-                        Text(String(format: "%.1f kWh", settingsManager.effectiveBatteryCapacity))
+                        Text(settingsManager.format("%.1f kWh", settingsManager.effectiveBatteryCapacity))
                             .foregroundColor(.secondary)
                     }
                     
                     HStack {
                         Text(settingsManager.tr("usable_capacity"))
                         Spacer()
-                        Text(String(format: "%.1f kWh", settingsManager.effectiveBatteryCapacity * 0.8))
+                        Text(settingsManager.format("%.1f kWh", settingsManager.effectiveBatteryCapacity * 0.8))
                             .foregroundColor(.secondary)
                     }
                 }
@@ -95,7 +89,7 @@ struct SettingsView: View {
                             Toggle("", isOn: $settingsManager.goEChargerEnabled)
                                 .onChange(of: settingsManager.goEChargerEnabled) { _, enabled in
                                     if !enabled {
-                                        settingsManager.goEChargerConnectionStatus = settingsManager.tr("not_tested")
+                                        settingsManager.goEChargerConnectionStatus = .untested
                                     }
                                 }
                         }
@@ -131,7 +125,7 @@ struct SettingsView: View {
                                     Text(settingsManager.tr("connection_status"))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
-                                    Text(settingsManager.goEChargerConnectionStatus)
+                                    Text(statusText)
                                         .font(.caption)
                                         .foregroundColor(statusColor)
                                 }
@@ -140,6 +134,8 @@ struct SettingsView: View {
                     }
                 }
                 
+                RenaultSettingsSection(settingsManager: settingsManager)
+
                 Section(header: Text(settingsManager.tr("language"))) {
                     Picker(settingsManager.tr("language"), selection: $settingsManager.appLanguage) {
                         ForEach(LanguageOption.allCases) { option in
@@ -168,13 +164,22 @@ struct SettingsView: View {
         }
     }
     
+    private var statusText: String {
+        switch settingsManager.goEChargerConnectionStatus {
+        case .untested: return settingsManager.tr("not_tested")
+        case .testing: return settingsManager.tr("testing")
+        case .connected: return "✓ " + settingsManager.tr("connected")
+        case .refused: return "✗ " + settingsManager.tr("goe_error_refused")
+        case .timeout: return "✗ " + settingsManager.tr("goe_error_timeout")
+        case .failed: return "✗ " + settingsManager.tr("failed")
+        }
+    }
+
     private var statusColor: Color {
-        if settingsManager.goEChargerConnectionStatus.contains("Connected") || settingsManager.goEChargerConnectionStatus.contains("Verbunden") || settingsManager.goEChargerConnectionStatus.contains("Connecté") || settingsManager.goEChargerConnectionStatus.contains("Verbonden") || settingsManager.goEChargerConnectionStatus.contains("Conectado") || settingsManager.goEChargerConnectionStatus.contains("Connesso") || settingsManager.goEChargerConnectionStatus.contains("Tilkoblet") || settingsManager.goEChargerConnectionStatus.contains("Ansluten") || settingsManager.goEChargerConnectionStatus.contains("Ligado") {
-            return .green
-        } else if settingsManager.goEChargerConnectionStatus.contains("Failed") || settingsManager.goEChargerConnectionStatus.contains("Fehlgeschlagen") || settingsManager.goEChargerConnectionStatus.contains("Échec") || settingsManager.goEChargerConnectionStatus.contains("Mislukt") || settingsManager.goEChargerConnectionStatus.contains("Error") || settingsManager.goEChargerConnectionStatus.contains("Non riuscito") || settingsManager.goEChargerConnectionStatus.contains("Mislyktes") || settingsManager.goEChargerConnectionStatus.contains("Misslyckades") || settingsManager.goEChargerConnectionStatus.contains("Falha") {
-            return .red
-        } else {
-            return .secondary
+        switch settingsManager.goEChargerConnectionStatus {
+        case .connected: return .green
+        case .refused, .timeout, .failed: return .red
+        case .untested, .testing: return .secondary
         }
     }
     
@@ -182,18 +187,47 @@ struct SettingsView: View {
         guard !settingsManager.goEChargerIpAddress.isEmpty else { return }
         
         isTestingConnection = true
-        settingsManager.goEChargerConnectionStatus = settingsManager.tr("testing")
+        settingsManager.goEChargerConnectionStatus = .testing
         
         Task {
-            let result = await goEChargerAPI.testConnection(ipAddress: settingsManager.goEChargerIpAddress)
-            await MainActor.run {
-                isTestingConnection = false
-                if result.success {
-                    settingsManager.goEChargerConnectionStatus = "✓ " + settingsManager.tr("connected")
-                } else {
-                    settingsManager.goEChargerConnectionStatus = "✗ " + settingsManager.tr("failed")
+            let status = await goEChargerAPI.testConnection(ipAddress: settingsManager.goEChargerIpAddress)
+            isTestingConnection = false
+            settingsManager.goEChargerConnectionStatus = status
+        }
+    }
+}
+
+/// Number field that shows the app language's decimal separator and accepts both "," and ".".
+struct DecimalField: View {
+    @Binding var value: Double
+    let locale: Locale
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private func formatted(_ number: Double) -> String {
+        number.formatted(.number.precision(.fractionLength(0...1)).grouping(.never).locale(locale))
+    }
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .keyboardType(.decimalPad)
+            .focused($focused)
+            .onAppear { text = formatted(value) }
+            .onChange(of: text) { _, newText in
+                let normalized = newText.replacingOccurrences(of: ",", with: ".")
+                    .trimmingCharacters(in: .whitespaces)
+                if let number = Double(normalized), number.isFinite, number != value {
+                    value = number
                 }
             }
-        }
+            .onChange(of: value) { _, newValue in
+                // Slider moves update the text; while typing, keep what the user entered.
+                if !focused { text = formatted(newValue) }
+            }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { text = formatted(value) }
+            }
+            .onChange(of: locale) { _, _ in text = formatted(value) }
     }
 }

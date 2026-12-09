@@ -13,6 +13,9 @@
 		A1A1A1A81B1B1B1B1B1B1B1B /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1A1A1A71B1B1B1B1B1B1B1B /* Preview Assets.xcassets */; };
 		A1A1A1B01B1B1B1B1B1B1B1B /* SettingsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A1A1AF1B1B1B1B1B1B1B1B /* SettingsManager.swift */; };
 		A1A1A1B21B1B1B1B1B1B1B1B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A1A1B11B1B1B1B1B1B1B1B /* SettingsView.swift */; };
+		C0FFEE0100000000000000B3 /* RenaultSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0100000000000000A3 /* RenaultSettingsSection.swift */; };
+		C0FFEE0100000000000000B2 /* RenaultAccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0100000000000000A2 /* RenaultAccountStore.swift */; };
+		C0FFEE0100000000000000B1 /* RenaultAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0100000000000000A1 /* RenaultAPI.swift */; };
 		A1A1A1B31B1B1B1B1B1B1B1B /* GoEChargerAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A1A1B21B1B1B1B1B1B1B1C /* GoEChargerAPI.swift */; };
 		A1A1A1B41B1B1B1B1B1B1B1B /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A1A1B31B1B1B1B1B1B1B1C /* Localization.swift */; };
 /* End PBXBuildFile section */
@@ -25,6 +28,9 @@
 		A1A1A1A71B1B1B1B1B1B1B1B /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		A1A1A1AF1B1B1B1B1B1B1B1B /* SettingsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsManager.swift; sourceTree = "<group>"; };
 		A1A1A1B11B1B1B1B1B1B1B1B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		C0FFEE0100000000000000A3 /* RenaultSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenaultSettingsSection.swift; sourceTree = "<group>"; };
+		C0FFEE0100000000000000A2 /* RenaultAccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenaultAccountStore.swift; sourceTree = "<group>"; };
+		C0FFEE0100000000000000A1 /* RenaultAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenaultAPI.swift; sourceTree = "<group>"; };
 		A1A1A1B21B1B1B1B1B1B1B1C /* GoEChargerAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoEChargerAPI.swift; sourceTree = "<group>"; };
 		A1A1A1B31B1B1B1B1B1B1B1C /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -63,6 +69,9 @@
 				A1A1A1A21B1B1B1B1B1B1B1B /* ContentView.swift */,
 				A1A1A1AF1B1B1B1B1B1B1B1B /* SettingsManager.swift */,
 				A1A1A1B11B1B1B1B1B1B1B1B /* SettingsView.swift */,
+				C0FFEE0100000000000000A3 /* RenaultSettingsSection.swift */,
+				C0FFEE0100000000000000A2 /* RenaultAccountStore.swift */,
+				C0FFEE0100000000000000A1 /* RenaultAPI.swift */,
 				A1A1A1B21B1B1B1B1B1B1B1C /* GoEChargerAPI.swift */,
 				A1A1A1B31B1B1B1B1B1B1B1C /* Localization.swift */,
 				A1A1A1A41B1B1B1B1B1B1B1B /* Assets.xcassets */,
@@ -152,6 +161,9 @@
 				A1A1A1A31B1B1B1B1B1B1B1B /* ContentView.swift in Sources */,
 				A1A1A1B01B1B1B1B1B1B1B1B /* SettingsManager.swift in Sources */,
 				A1A1A1B21B1B1B1B1B1B1B1B /* SettingsView.swift in Sources */,
+				C0FFEE0100000000000000B3 /* RenaultSettingsSection.swift in Sources */,
+				C0FFEE0100000000000000B2 /* RenaultAccountStore.swift in Sources */,
+				C0FFEE0100000000000000B1 /* RenaultAPI.swift in Sources */,
 				A1A1A1B31B1B1B1B1B1B1B1B /* GoEChargerAPI.swift in Sources */,
 				A1A1A1B41B1B1B1B1B1B1B1B /* Localization.swift in Sources */,
 				A1A1A1A11B1B1B1B1B1B1B1B /* EVChargeCalculatorApp.swift in Sources */,
@@ -290,7 +302,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_ASSET_PATHS = "\"EVChargeCalculator/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -304,7 +316,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.EVChargeCalculator;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -319,7 +331,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_ASSET_PATHS = "\"EVChargeCalculator/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -333,7 +345,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.EVChargeCalculator;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

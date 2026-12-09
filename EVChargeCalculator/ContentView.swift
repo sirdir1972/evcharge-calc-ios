@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var isPushingLimit = false
     @State private var chargerLimit: GoEChargerResult<Double>?
     @State private var pushResult: GoEChargerLimitUpdate?
+    @State private var limitReloads = 0
     
     // Validation states
     @State private var currentSOCError: String? = nil
@@ -27,10 +28,17 @@ struct ContentView: View {
         return settingsManager.goEChargerEnabled && !address.isEmpty ? address : nil
     }
 
+    /// The displayed value (0.01 kWh steps) in Wh, so the charger gets exactly what is shown.
     private var requestedLimitWh: Int? {
-        let wattHours = (ceil(requiredEnergy * 10) * 100).rounded()
+        let wattHours = (requiredEnergy * 100).rounded() * 10
         guard let value = Int(exactly: wattHours), value > 0 else { return nil }
         return value
+    }
+
+    /// Reads the charger limit again when the address changes, settings close or on reload.
+    private var chargerLimitTaskID: String? {
+        guard !showingSettings, let address = chargerAddress else { return nil }
+        return "\(address)#\(limitReloads)"
     }
 
     private var chargerStatusText: String {
@@ -38,11 +46,7 @@ struct ContentView: View {
         guard let chargerLimit else { return settingsManager.tr("goe_limit_loading") }
         guard chargerLimit.success else { return settingsManager.tr("goe_limit_unavailable") }
         guard let wattHours = chargerLimit.data else { return settingsManager.tr("goe_limit_disabled") }
-        return String(
-            format: settingsManager.tr("goe_limit_actual"),
-            locale: Locale.current,
-            wattHours / 1000
-        )
+        return settingsManager.trFormat("goe_limit_actual", wattHours / 1000)
     }
 
     var body: some View {
@@ -57,7 +61,7 @@ struct ContentView: View {
                                 Text(settingsManager.tr("app_name"))
                                     .font(.title2)
                                     .fontWeight(.bold)
-                                Text(String(format: "%.1f kWh (%.0f%% SOH)", settingsManager.effectiveBatteryCapacity, settingsManager.stateOfHealth))
+                                Text(settingsManager.format("%.1f kWh (%.0f%% SOH)", settingsManager.effectiveBatteryCapacity, settingsManager.stateOfHealth))
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             }
@@ -121,6 +125,10 @@ struct ContentView: View {
                                     }
                                 ), in: 0...100, step: 1)
                                 .accentColor(.orange)
+
+                                if settingsManager.renaultAccount != nil {
+                                    CarSocStatus(settingsManager: settingsManager)
+                                }
                             }
                             
                             Divider()
@@ -200,22 +208,6 @@ struct ContentView: View {
                         .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
                         .padding(.horizontal, 16)
                         
-                        // Validation warning if any
-                        if let validationMessage = settingsManager.getSOCValidationMessage(), !settingsManager.isSOCConfigurationValid() {
-                            HStack {
-                                Text("⚠️")
-                                    .font(.caption)
-                                Text(String(format: settingsManager.tr("auto_adjusted_format"), validationMessage))
-                                    .font(.caption)
-                                    .foregroundColor(Color(red: 0.6, green: 0.4, blue: 0.0))
-                            }
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(red: 1.0, green: 0.95, blue: 0.8))
-                            .cornerRadius(8)
-                            .padding(.horizontal, 16)
-                        }
-                        
                         // Results Hero Card
                         VStack(alignment: .leading, spacing: 12) {
                             Text(settingsManager.tr("charge_required"))
@@ -225,7 +217,7 @@ struct ContentView: View {
                             
                             HStack(alignment: .center) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(String(format: "%.2f kWh", requiredEnergy))
+                                    Text(settingsManager.format("%.2f kWh", requiredEnergy))
                                         .font(.system(size: 28, weight: .bold, design: .rounded))
                                         .foregroundColor(.blue)
                                     
@@ -241,7 +233,7 @@ struct ContentView: View {
                                 
                                 Spacer()
                                 
-                                Text(String(format: "+%.0f%%", socDifference))
+                                Text(settingsManager.format("+%.0f%%", socDifference))
                                     .font(.subheadline.weight(.bold))
                                     .foregroundColor(Color(red: 0.15, green: 0.55, blue: 0.25))
                                     .padding(.horizontal, 10)
@@ -253,18 +245,24 @@ struct ContentView: View {
                             if let address = chargerAddress {
                                 Divider()
                                     .padding(.vertical, 2)
-                                Text(chargerStatusText)
-                                    .font(.subheadline)
+                                HStack {
+                                    Text(chargerStatusText)
+                                        .font(.subheadline)
+                                    Spacer()
+                                    Button {
+                                        limitReloads += 1
+                                    } label: {
+                                        if chargerLimit == nil || isPushingLimit {
+                                            ProgressView()
+                                        } else {
+                                            Image(systemName: "arrow.clockwise")
+                                        }
+                                    }
+                                    .disabled(chargerLimit == nil || isPushingLimit)
+                                    .accessibilityLabel(settingsManager.tr("goe_limit_reload"))
+                                }
 
                                 if let wattHours = requestedLimitWh {
-                                    HStack {
-                                        Text(String(format: settingsManager.tr("energy_limit_format"), Double(wattHours) / 1000))
-                                            .font(.subheadline.weight(.medium))
-                                        Spacer()
-                                        Text(String(format: settingsManager.tr("energy_limit_wh_format"), wattHours))
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
 
                                     Button {
                                         pushLimitToCharger(address: address, wattHours: wattHours)
@@ -276,7 +274,7 @@ struct ContentView: View {
                                                 Text(settingsManager.tr("btn_pushing"))
                                             } else {
                                                 Image(systemName: "paperplane.fill")
-                                                Text(settingsManager.tr("btn_set_energy_limit"))
+                                                Text(settingsManager.trFormat("btn_set_limit_format", Double(wattHours) / 1000))
                                             }
                                         }
                                         .fontWeight(.semibold)
@@ -314,7 +312,7 @@ struct ContentView: View {
             .sheet(isPresented: $showingSettings) {
                 SettingsView(settingsManager: settingsManager)
             }
-            .task(id: showingSettings ? nil : chargerAddress) {
+            .task(id: chargerLimitTaskID) {
                 guard !showingSettings else { return }
                 chargerLimit = nil
                 pushResult = nil
@@ -323,6 +321,16 @@ struct ContentView: View {
                 if !Task.isCancelled, chargerAddress == address, !isPushingLimit {
                     chargerLimit = limit
                 }
+            }
+            .task(id: settingsManager.renaultAccount?.selectedVin) {
+                settingsManager.readCarSocOnStart()
+            }
+            .onChange(of: settingsManager.currentSOC) { _, value in
+                // Keeps the field in step with values from the car or the constraint logic.
+                if Double(currentSOCText) != value { currentSOCText = String(format: "%.0f", value) }
+            }
+            .onChange(of: settingsManager.targetSOC) { _, value in
+                if Double(targetSOCText) != value { targetSOCText = String(format: "%.0f", value) }
             }
             .onAppear {
                 currentSOCText = String(format: "%.0f", settingsManager.currentSOC)
@@ -380,4 +388,57 @@ struct PresetChip: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// One line under the current charge: what the car reported, with a button to read it again.
+struct CarSocStatus: View {
+    @ObservedObject var settingsManager: SettingsManager
+
+    private var text: String {
+        if settingsManager.renaultBusy { return settingsManager.tr("renault_soc_loading") }
+        if let error = settingsManager.renaultError { return settingsManager.renaultErrorText(error) }
+        guard let battery = settingsManager.carBattery else { return settingsManager.tr("renault_refresh") }
+        if let time = formatCarTimestamp(battery.timestamp, locale: settingsManager.locale) {
+            return settingsManager.trFormat("renault_soc_from_car_at", battery.level, time)
+        }
+        return settingsManager.trFormat("renault_soc_from_car", battery.level)
+    }
+
+    var body: some View {
+        HStack {
+            Text(text)
+                .font(.caption)
+                .foregroundColor(settingsManager.renaultError != nil && !settingsManager.renaultBusy ? .red : .secondary)
+            Spacer()
+            Button {
+                settingsManager.readCarSoc()
+            } label: {
+                if settingsManager.renaultBusy {
+                    ProgressView()
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .disabled(settingsManager.renaultBusy)
+            .accessibilityLabel(settingsManager.tr("renault_refresh"))
+        }
+    }
+}
+
+/// Formats the car's ISO-8601 timestamp for display; nil if it cannot be parsed.
+func formatCarTimestamp(_ timestamp: String?, locale: Locale) -> String? {
+    guard let timestamp, !timestamp.isEmpty else { return nil }
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    var date = parser.date(from: timestamp)
+    if date == nil {
+        parser.formatOptions = [.withInternetDateTime]
+        date = parser.date(from: timestamp)
+    }
+    guard let date else { return nil }
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.dateStyle = .short
+    formatter.timeStyle = .short
+    return formatter.string(from: date)
 }
