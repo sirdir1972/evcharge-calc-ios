@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1] - 2026-12-10 (build 4)
+
+Brings the iOS app to the same state as Android 1.3.1.
+
+- Vehicle status page (info button next to the car's charge level and next to the vehicle in Settings): battery and charging, mileage, charge mode, locks, tyre pressure, climate, location and vehicle details. Only values the car actually reports are shown.
+- Reads the car's charge level (at most once a minute) and the charger limit again whenever the app returns to the foreground. A manually entered charge level is kept unless the car reports a new value.
+
 ## [1.3] - 2026-12-09 (build 3)
 
 Brings the iOS app to the same state as Android 1.3.

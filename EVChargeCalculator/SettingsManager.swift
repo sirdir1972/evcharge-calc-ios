@@ -123,7 +123,14 @@ class SettingsManager: ObservableObject {
     @Published private(set) var renaultError: RenaultError?
     /// Last battery status read from the car in this app session.
     @Published private(set) var carBattery: RenaultBattery?
-    private var carSocReadOnStart = false
+    /// When the charge level was last read automatically; nil forces the next automatic read.
+    private var lastAutoCarRead: Date?
+    private static let autoCarReadInterval: TimeInterval = 60
+
+    /// Everything the car reported for the status page.
+    @Published private(set) var vehicleStatus: RenaultVehicleStatus?
+    @Published private(set) var vehicleStatusBusy = false
+    @Published private(set) var vehicleStatusError: RenaultError?
 
     func renaultLogin(email: String, password: String, country: String) {
         guard !renaultBusy else { return }
@@ -141,8 +148,7 @@ class SettingsManager: ObservableObject {
                 )
                 renaultStore.save(account)
                 renaultAccount = account
-                carBattery = nil
-                carSocReadOnStart = false
+                resetCarData()
             } catch let error as RenaultError {
                 renaultError = error
             } catch {}
@@ -153,7 +159,14 @@ class SettingsManager: ObservableObject {
         renaultStore.clear()
         renaultAccount = nil
         renaultError = nil
+        resetCarData()
+    }
+
+    private func resetCarData() {
         carBattery = nil
+        lastAutoCarRead = nil
+        vehicleStatus = nil
+        vehicleStatusError = nil
     }
 
     func selectRenaultVehicle(_ vin: String) {
@@ -161,18 +174,20 @@ class SettingsManager: ObservableObject {
         account.selectedVin = vin
         renaultStore.save(account)
         renaultAccount = account
-        carBattery = nil
-        carSocReadOnStart = false
+        resetCarData()
     }
 
-    /// Reads the charge level once per app start; later reads happen on request.
-    func readCarSocOnStart() {
-        guard !carSocReadOnStart, renaultAccount != nil else { return }
-        carSocReadOnStart = true
-        readCarSoc()
+    /// Reads the charge level when the app comes to the foreground, at most once a minute.
+    /// A manually entered value is only replaced if the car reports something new.
+    func readCarSocAutomatically() {
+        guard renaultAccount != nil, !renaultBusy else { return }
+        if let last = lastAutoCarRead, Date().timeIntervalSince(last) < Self.autoCarReadInterval { return }
+        lastAutoCarRead = Date()
+        readCarSoc(onlyIfChanged: true)
     }
 
-    func readCarSoc() {
+    /// Reads the charge level from the car and uses it as the current charge.
+    func readCarSoc(onlyIfChanged: Bool = false) {
         guard let account = renaultAccount, !renaultBusy else { return }
         renaultBusy = true
         renaultError = nil
@@ -181,10 +196,28 @@ class SettingsManager: ObservableObject {
             do {
                 let battery = try await renaultAPI.batteryStatus(session: account.session, vin: account.selectedVin)
                 guard renaultAccount == account else { return }
+                let previous = carBattery
                 carBattery = battery
-                setCurrentSOC(Double(battery.level))
+                if !onlyIfChanged || previous == nil || previous != battery {
+                    setCurrentSOC(Double(battery.level))
+                }
             } catch let error as RenaultError {
                 renaultError = error
+            } catch {}
+        }
+    }
+
+    func readVehicleStatus() {
+        guard let account = renaultAccount, !vehicleStatusBusy else { return }
+        vehicleStatusBusy = true
+        vehicleStatusError = nil
+        Task {
+            defer { vehicleStatusBusy = false }
+            do {
+                let status = try await renaultAPI.vehicleStatus(session: account.session, vin: account.selectedVin)
+                if renaultAccount == account { vehicleStatus = status }
+            } catch let error as RenaultError {
+                vehicleStatusError = error
             } catch {}
         }
     }

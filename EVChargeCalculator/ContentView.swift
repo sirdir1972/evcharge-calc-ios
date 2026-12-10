@@ -2,6 +2,10 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var settingsManager = SettingsManager()
+    @Environment(\.scenePhase) private var scenePhase
+    /// Counts returns to the foreground, so car and charger are read again.
+    @State private var foregroundCount = 0
+    @State private var wasInBackground = false
     @State private var currentSOCText: String = ""
     @State private var targetSOCText: String = ""
     @State private var showingSettings = false
@@ -38,7 +42,7 @@ struct ContentView: View {
     /// Reads the charger limit again when the address changes, settings close or on reload.
     private var chargerLimitTaskID: String? {
         guard !showingSettings, let address = chargerAddress else { return nil }
-        return "\(address)#\(limitReloads)"
+        return "\(address)#\(limitReloads)#\(foregroundCount)"
     }
 
     private var chargerStatusText: String {
@@ -322,8 +326,18 @@ struct ContentView: View {
                     chargerLimit = limit
                 }
             }
-            .task(id: settingsManager.renaultAccount?.selectedVin) {
-                settingsManager.readCarSocOnStart()
+            .task(id: "\(settingsManager.renaultAccount?.selectedVin ?? "")#\(foregroundCount)") {
+                settingsManager.readCarSocAutomatically()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Only a real return from the background (it passes through inactive);
+                // not while a limit is being sent.
+                if phase == .background {
+                    wasInBackground = true
+                } else if phase == .active && wasInBackground {
+                    wasInBackground = false
+                    if !isPushingLimit { foregroundCount += 1 }
+                }
             }
             .onChange(of: settingsManager.currentSOC) { _, value in
                 // Keeps the field in step with values from the car or the constraint logic.
@@ -410,6 +424,7 @@ struct CarSocStatus: View {
                 .font(.caption)
                 .foregroundColor(settingsManager.renaultError != nil && !settingsManager.renaultBusy ? .red : .secondary)
             Spacer()
+            VehicleStatusButton(settingsManager: settingsManager)
             Button {
                 settingsManager.readCarSoc()
             } label: {

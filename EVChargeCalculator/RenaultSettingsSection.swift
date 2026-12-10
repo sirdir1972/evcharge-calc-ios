@@ -27,20 +27,23 @@ struct RenaultSettingsSection: View {
         ) {
             if let account = settingsManager.renaultAccount {
                 Text(settingsManager.trFormat("renault_signed_in_as", account.email))
-                if account.vehicles.count > 1 {
-                    Picker(settingsManager.tr("renault_vehicle"), selection: Binding(
-                        get: { account.selectedVin },
-                        set: { settingsManager.selectRenaultVehicle($0) }
-                    )) {
-                        ForEach(account.vehicles) { vehicle in
-                            Text(vehicle.label).tag(vehicle.vin)
+                HStack {
+                    if account.vehicles.count > 1 {
+                        Picker(settingsManager.tr("renault_vehicle"), selection: Binding(
+                            get: { account.selectedVin },
+                            set: { settingsManager.selectRenaultVehicle($0) }
+                        )) {
+                            ForEach(account.vehicles) { vehicle in
+                                Text(vehicle.label).tag(vehicle.vin)
+                            }
                         }
+                    } else {
+                        LabeledContent(
+                            settingsManager.tr("renault_vehicle"),
+                            value: account.selectedVehicle?.label ?? account.selectedVin
+                        )
                     }
-                } else {
-                    LabeledContent(
-                        settingsManager.tr("renault_vehicle"),
-                        value: account.selectedVehicle?.label ?? account.selectedVin
-                    )
+                    VehicleStatusButton(settingsManager: settingsManager)
                 }
                 Button(settingsManager.tr("renault_logout"), role: .destructive) {
                     settingsManager.renaultLogout()

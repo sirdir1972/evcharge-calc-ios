@@ -26,6 +26,22 @@ struct RenaultBattery: Equatable {
     let autonomyKm: Int?
 }
 
+/// Raw attributes of each status endpoint; nil where the car or account reported nothing.
+struct RenaultVehicleStatus: @unchecked Sendable {
+    var battery: [String: Any]?
+    var cockpit: [String: Any]?
+    var hvac: [String: Any]?
+    var chargeMode: [String: Any]?
+    var location: [String: Any]?
+    var lock: [String: Any]?
+    var pressure: [String: Any]?
+    var details: [String: Any]?
+
+    var isEmpty: Bool {
+        [battery, cockpit, hvac, chargeMode, location, lock, pressure, details].allSatisfy { $0 == nil }
+    }
+}
+
 struct RenaultLogin {
     let session: RenaultSession
     let vehicles: [RenaultVehicle]
@@ -151,6 +167,35 @@ actor RenaultAPI {
         }
     }
 
+    /// Reads every status endpoint the car may support. Endpoints that fail are left out;
+    /// only an expired session, or nothing at all, is reported as an error.
+    func vehicleStatus(session: RenaultSession, vin: String) async throws -> RenaultVehicleStatus {
+        try await wrapped {
+            let car = "/commerce/v1/accounts/\(session.accountId)/kamereon/kca/car-adapter"
+            // The first request also fetches the JWT that the parallel requests then share.
+            let battery = try await attributes(session, "\(car)/v2/cars/\(vin)/battery-status")
+            async let cockpit = attributes(session, "\(car)/v1/cars/\(vin)/cockpit", "\(car)/v2/cars/\(vin)/cockpit")
+            async let hvac = attributes(session, "\(car)/v1/cars/\(vin)/hvac-status")
+            async let chargeMode = attributes(session, "\(car)/v1/cars/\(vin)/charge-mode")
+            async let location = attributes(session, "\(car)/v1/cars/\(vin)/location")
+            async let lock = attributes(session, "\(car)/v1/cars/\(vin)/lock-status")
+            async let pressure = attributes(session, "\(car)/v1/cars/\(vin)/pressure")
+            async let details = vehicleDetails(session, vin: vin)
+
+            let parts = [battery, try await cockpit, try await hvac, try await chargeMode,
+                         try await location, try await lock, try await pressure]
+            let status = RenaultVehicleStatus(
+                battery: parts[0].value, cockpit: parts[1].value, hvac: parts[2].value,
+                chargeMode: parts[3].value, location: parts[4].value, lock: parts[5].value,
+                pressure: parts[6].value, details: await details.value
+            )
+            if status.isEmpty {
+                throw parts.compactMap(\.error).first ?? RenaultError(.api, "No data")
+            }
+            return status
+        }
+    }
+
     static func parseBatteryStatus(_ response: [String: Any]) throws -> RenaultBattery {
         guard let attributes = (response["data"] as? [String: Any])?["attributes"] as? [String: Any] else {
             throw RenaultError(.api, "No battery data")
@@ -166,6 +211,41 @@ actor RenaultAPI {
     }
 
     // MARK: - Private
+
+    private struct Fetched: @unchecked Sendable {
+        var value: [String: Any]?
+        var error: RenaultError?
+    }
+
+    /// The `data.attributes` of the first path that answers; errors other than an expired
+    /// session are kept so they can be shown if no endpoint answers at all.
+    private func attributes(_ session: RenaultSession, _ paths: String...) async throws -> Fetched {
+        var firstError: RenaultError?
+        for path in paths {
+            do {
+                let response = try await kamereon(session, path: path)
+                return Fetched(value: (response["data"] as? [String: Any])?["attributes"] as? [String: Any])
+            } catch let error as RenaultError {
+                if error.kind == .sessionExpired { throw error }
+                firstError = firstError ?? error
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code != .cancelled {
+                firstError = firstError ?? RenaultError(.network, error.localizedDescription)
+            }
+        }
+        return Fetched(error: firstError)
+    }
+
+    /// The `vehicleDetails` of this car from the account's vehicle list, if available.
+    private func vehicleDetails(_ session: RenaultSession, vin: String) async -> Fetched {
+        guard let response = try? await kamereon(session, path: "/commerce/v1/accounts/\(session.accountId)/vehicles")
+        else { return Fetched() }
+        let link = (response["vehicleLinks"] as? [[String: Any]] ?? []).first {
+            ($0["vin"] as? String ?? ($0["vehicleDetails"] as? [String: Any])?["vin"] as? String) == vin
+        }
+        return Fetched(value: link?["vehicleDetails"] as? [String: Any])
+    }
 
     private func fetchVehicles(_ session: RenaultSession) async throws -> [RenaultVehicle] {
         let response = try await kamereon(session, path: "/commerce/v1/accounts/\(session.accountId)/vehicles")
